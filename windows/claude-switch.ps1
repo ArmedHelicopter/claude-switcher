@@ -1126,8 +1126,17 @@ function Get-ClashRules {
 }
 
 # 内核前 16 条必须包含 13 个域名 + 3 个端口;兼容 DOMAIN-SUFFIX/DomainSuffix 与 AND(...DST-PORT...) 形式
+#
+# 窗口从「去掉 AND 规则」之后取前 16 条:官方插件的规则(如 WebRTC 的 STUN 规则
+#   AND,((NETWORK,UDP),(DST-PORT,3478-3479/5349-5350/19302-19309)))是 AND 形式,
+#   由订阅方生成、排在切换器自己钉子的最前面。它合法,但不属于 13 域名 + 3 端口
+#   的钉子集合。旧实现盲取前 16 条,这条 AND 规则会把最后一条钉子 DST-PORT,19302
+#   挤到第 17 位,portHits 只数到 2 个端口,体检就误报「规则置顶=fail:内核未加载置顶规则」。
 function Test-PinnedRules($rules) {
-    $head = @($rules | Select-Object -First 16)
+    $pinned = @($rules | Where-Object {
+        (([string]$_.type).ToLowerInvariant() -replace '[-_]', '') -ne 'and'
+    })
+    $head = @($pinned | Select-Object -First 16)
     if ($head.Count -lt 16) { return $false }
     $domainHits = @($head | Where-Object {
         (([string]$_.type).ToLowerInvariant() -replace '[-_]', '') -eq 'domainsuffix' -and
